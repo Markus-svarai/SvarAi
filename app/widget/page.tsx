@@ -492,18 +492,18 @@ export default function WidgetPage() {
         }),
       });
       const data = await res.json();
-      if (data.ok) {
+      if (res.ok && data.ok) {
         setBooking(b => ({ ...b, step: "done" }));
         addAssistantMessage(
-          `**Timen er bestilt.**\n\n${booking.dateLabel} kl. ${booking.time}\n\nDu vil få en bekreftelse på e-post. Vi gleder oss til å se deg.`,
-          ["Book en ny time", "Åpningstider"]
+          `**Timeforespørsel registrert**\n\n${booking.dateLabel} kl. ${booking.time}\nBookingnummer: **${data.booking.id}**\n\n${data.message ?? "Timen er ikke bekreftet ennå."}`,
+          data.clinicNotified ? ["Book en ny time", "Åpningstider"] : ["Ring oss"]
         );
       } else {
-        addAssistantMessage(`Beklager: ${data.error ?? "Noe gikk galt."} Prøv igjen.`, ["Prøv igjen", "Ring oss"]);
+        addAssistantMessage(`Beklager: ${data.error ?? "Noe gikk galt."}`, ["Ring oss"]);
         setBooking(INIT_BOOKING);
       }
     } catch {
-      addAssistantMessage("Klarte ikke å sende bestillingen. Prøv igjen.", ["Prøv igjen"]);
+      addAssistantMessage("Vi kunne ikke bekrefte at forespørselen ble lagret. Kontakt klinikken direkte før du prøver igjen.", ["Ring oss"]);
       setBooking(INIT_BOOKING);
     } finally {
       setBookingLoading(false);

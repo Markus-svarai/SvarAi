@@ -82,10 +82,10 @@ async function sendPatientReceiptEmail(
   booking: Booking,
   clinicName: string,
   clinicPhone: string,
-): Promise<void> {
-  if (!RESEND_API_KEY || !booking.email) return;
+): Promise<boolean> {
+  if (!RESEND_API_KEY || !booking.email) return false;
   try {
-    await fetch("https://api.resend.com/emails", {
+    const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${RESEND_API_KEY}`,
@@ -123,8 +123,10 @@ async function sendPatientReceiptEmail(
         `,
       }),
     });
-  } catch (err) {
-    console.error("[booking] Feil ved sending av pasient-kvittering:", err);
+    return res.ok;
+  } catch {
+    console.error("[booking] Kunne ikke sende pasient-kvittering.");
+    return false;
   }
 }
 
@@ -137,7 +139,7 @@ async function sendBookingEmail(
   notifyEmail: string
 ): Promise<boolean> {
   if (!RESEND_API_KEY) {
-    console.log("[booking] Ingen RESEND_API_KEY – logger booking lokalt:", booking);
+    console.warn("[booking] E-postvarsling er ikke konfigurert.");
     return false;
   }
 
@@ -219,6 +221,14 @@ export async function POST(req: NextRequest) {
 
     const clinicId: string = typeof input.clinicId === "string" ? input.clinicId : "demo";
 
+    // Ikke aksepter en booking dersom den ikke kan lagres.
+    if (!isSupabaseConfigured()) {
+      return NextResponse.json(
+        { ok: false, error: "Bestilling på nett er midlertidig utilgjengelig. Ta kontakt med klinikken direkte." },
+        { status: 503 }
+      );
+    }
+
     // Hent klinikk-data dynamisk (fra Supabase eller fallback)
     const config = await getClinicData(clinicId);
 
@@ -251,7 +261,7 @@ export async function POST(req: NextRequest) {
     let assignedStaffName = staffName ?? null;
     let assignedStaffEmail: string | null = null;
 
-    if (isSupabaseConfigured() && !assignedStaffId) {
+    if (!assignedStaffId) {
       const [allStaff, takenBookings] = await Promise.all([
         getActiveStaff(clinicId).catch(() => [] as any[]),
         getBookingsAtSlot(clinicId, date, time).catch(() => [] as any[]),
@@ -279,9 +289,9 @@ export async function POST(req: NextRequest) {
       createdAt: new Date().toISOString(),
     };
 
-    // Lagre i Supabase som "pending" – venter på bekreftelse fra klinikken
-    if (isSupabaseConfigured()) {
-      await saveBooking({
+    // Vent på bekreftet lagring før event eller e-post kan sendes.
+    try {
+      const saved = await saveBooking({
         id: booking.id,
         service_id: booking.serviceId,
         service_name: booking.serviceName,
@@ -295,7 +305,16 @@ export async function POST(req: NextRequest) {
         staff_id: assignedStaffId,
         staff_name: assignedStaffName,
         created_at: booking.createdAt,
-      }).catch(err => console.error("[booking] Supabase save feil:", err));
+      });
+      if (!Array.isArray(saved) || !saved.some(row => row?.id === booking.id && row?.status === "pending")) {
+        throw new Error("Lagring ikke bekreftet");
+      }
+    } catch {
+      console.error("[booking] Kunne ikke bekrefte lagring.");
+      return NextResponse.json(
+        { ok: false, error: "Vi kunne ikke bekrefte at forespørselen ble lagret. Kontakt klinikken direkte før du prøver igjen." },
+        { status: 503 }
+      );
     }
 
     // Send event til Agent Imperie (Inngest) — non-blocking, best-effort
@@ -319,19 +338,29 @@ export async function POST(req: NextRequest) {
       }).catch(err => console.error("[booking] Inngest send feil:", err));
     }
 
-    // Send e-poster parallelt: klinikk + pasient
-    // Hvis ansatt har e-post → send til ansatt. Ellers → klinikk-epost eller NOTIFY_EMAIL
+    // Lagring er vellykket, men varsling og endelig bekreftelse er separate steg.
     const notifyEmail = assignedStaffEmail
       ?? (clinicId === "demo" ? NOTIFY_EMAIL : (config.contact.email || NOTIFY_EMAIL));
-    await Promise.all([
-      sendBookingEmail(booking, service.priceNok, service.durationMinutes, config.name, notifyEmail),
-      sendPatientReceiptEmail(booking, config.name, config.contact.phone),
-    ]);
+    const clinicNotified = await sendBookingEmail(
+      booking, service.priceNok, service.durationMinutes, config.name, notifyEmail
+    );
+    const receiptSent = clinicNotified && await sendPatientReceiptEmail(
+      booking, config.name, config.contact.phone
+    );
+
+    const message = !clinicNotified
+      ? "Forespørselen er lagret, men vi kunne ikke bekrefte varsling til klinikken. Ring klinikken med bookingnummeret; ikke send en ny forespørsel."
+      : receiptSent
+        ? "Forespørselen er registrert og sendt til klinikken. Timen er ikke bekreftet ennå."
+        : "Forespørselen er registrert og sendt til klinikken, men vi kunne ikke sende e-postkvitteringen. Timen er ikke bekreftet ennå.";
 
     return NextResponse.json({
       ok: true,
+      status: "pending",
       booking,
-      message: `Forespørselen er sendt! Du vil motta en SMS når klinikken bekrefter timen din.`,
+      clinicNotified,
+      receiptSent,
+      message,
     });
 
   } catch (err: any) {

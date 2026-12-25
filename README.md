@@ -17,7 +17,7 @@ MVP bygget med **Next.js 14 (App Router) + TypeScript + Tailwind CSS**.
   - Generelle spørsmål
   - Booking-intent → utløser booking-flyten
 - **Booking-flyt** – Guider brukeren gjennom tjeneste → dato → tid → kontaktinfo. Bekreftelse vises i chatten og lagres via API.
-- **Booking-API** – `POST /api/booking` validerer og lagrer bestillinger til `data/bookings.json`. `GET /api/booking` returnerer en redigert liste for demo-oversikt.
+- **Booking-API** – `POST /api/booking` validerer og lagrer timeforespørsler i Supabase med status `pending`.
 - **Config-system** – `lib/clinic-config.ts` definerer klinikknavn, type, åpningstider, tjenester+priser, adresse og kontakt. Én fil å endre for å tilpasse demoen til hvilken som helst klinikk.
 
 ---
@@ -137,7 +137,7 @@ Intents som håndteres:
 }
 ```
 
-Returnerer bekreftet booking med generert ID. Data lagres i `data/bookings.json`.
+Returnerer lagret timeforespørsel med generert ID og status `pending`, ikke en bekreftet time. Ubekreftet lagring gir HTTP 503, og ingen varsler sendes. Om lagring lykkes men e-postvarsling feiler, inneholder responsen varslingsstatus og en beskjed om å kontakte klinikken med bookingnummeret fremfor å bestille på nytt.
 
 ---
 

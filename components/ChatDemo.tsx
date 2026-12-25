@@ -203,7 +203,7 @@ export default function ChatDemo() {
         body: JSON.stringify({ ...draft, clinicId: "demo" }),
       });
       const data = await res.json();
-      if (data.ok) {
+      if (res.ok && data.ok) {
         setConfirmation({
           id: data.booking.id,
           serviceName: data.booking.serviceName,
@@ -213,8 +213,8 @@ export default function ChatDemo() {
         setBookingStep("booked");
         push({
           role: "assistant",
-          content: `✅ **Timen din er bekreftet!**\n\n**${data.booking.serviceName}**\n${fmtDateLabel(data.booking.date)} kl. ${data.booking.time}\n\nBookingnummer: **${data.booking.id}**\n\nDu vil motta bekreftelse på e-post og SMS. Er det noe annet jeg kan hjelpe deg med?`,
-          suggestions: ["Åpningstider", "Adresse", "Avbestille time"],
+          content: `**Timeforespørsel registrert**\n\n**${data.booking.serviceName}**\n${fmtDateLabel(data.booking.date)} kl. ${data.booking.time}\n\nBookingnummer: **${data.booking.id}**\n\n${data.message ?? "Timen er ikke bekreftet ennå."}`,
+          suggestions: data.clinicNotified ? ["Åpningstider", "Adresse", "Avbestille time"] : ["Ring oss"],
         });
       } else {
         push({
@@ -226,7 +226,7 @@ export default function ChatDemo() {
     } catch {
       push({
         role: "assistant",
-        content: "Beklager, jeg fikk ikke lagret bookingen. Prøv igjen.",
+        content: "Vi kunne ikke bekrefte at forespørselen ble lagret. Kontakt klinikken direkte før du prøver igjen.",
       });
       setBookingStep("enter-details");
     } finally {
@@ -413,7 +413,7 @@ export default function ChatDemo() {
             <div className="h-7 w-7 rounded-full bg-brand-500 text-white flex items-center justify-center">
               <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4"><path fillRule="evenodd" d="M16.7 5.3a1 1 0 010 1.4l-7 7a1 1 0 01-1.4 0l-4-4a1 1 0 111.4-1.4L9 11.6l6.3-6.3a1 1 0 011.4 0z" clipRule="evenodd" /></svg>
             </div>
-            <p className="text-sm font-semibold text-brand-900">Booking bekreftet</p>
+            <p className="text-sm font-semibold text-brand-900">Timeforespørsel registrert</p>
           </div>
           <p className="mt-2 text-sm text-brand-900">
             <strong>{confirmation.serviceName}</strong><br />
